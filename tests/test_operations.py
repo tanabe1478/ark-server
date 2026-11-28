@@ -122,6 +122,17 @@ class GameRuleTests(Fixture):
         game = config.parse_ini(config.decode_ini((self.root / config.GAME_INI_PATH).read_bytes())[0])
         self.assertEqual(game.get(section, 'bAllowSpeedLeveling'), 'False')
 
+    def test_tame_limits_are_whole_numbers_and_tribe_limit_reaches_game_ini(self):
+        self.assertEqual(config.load_editable_settings(self.root)['tribe_tame_limit'], 250)
+        self.apply({'max_tamed_dinos': 50000, 'soft_tame_limit': 50000, 'tribe_tame_limit': 50000})
+        ini = config.parse_ini(config.decode_ini((self.root / config.INI_PATH).read_bytes())[0])
+        self.assertEqual([ini.get('ServerSettings', key) for key in ('MaxTamedDinos', 'MaxTamedDinos_SoftTameLimit', 'MaxPersonalTamedDinos')], ['50000'] * 3)
+        game = config.parse_ini(config.decode_ini((self.root / config.GAME_INI_PATH).read_bytes())[0])
+        section = next(name for name in game.sections() if name.casefold() == '/script/shootergame.shootergamemode')
+        self.assertEqual(game.get(section, 'MaxPersonalTamedDinos'), '50000')
+        with self.assertRaises(config.ConfigError):
+            config.plan_settings(self.root, {'tribe_tame_limit': 2.5})
+
     def test_mod_content_must_have_real_metadata_and_directory(self):
         self.apply({'active_mods': ['731604991']})
         with self.assertRaises(config.ModFilesMissingError):

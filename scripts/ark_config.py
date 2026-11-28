@@ -45,6 +45,11 @@ RULES = {
     "baby_cuddle_interval": {"label": "刷り込みの間隔", "ini_key": "BabyCuddleIntervalMultiplier", "file": "Game.ini", "section": "/script/shootergame.shootergamemode", "min": 0.0001, "max": 100, "default": 1.0, "hint": "小さいほど刷り込みの世話を頻繁に求められます（1.0で8時間ごと）"},
     "difficulty": {"label": "難易度", "ini_key": "OverrideOfficialDifficulty", "file": "GameUserSettings.ini", "section": "ServerSettings", "min": 1, "max": 10, "default": 1.0, "hint": "野生の最高レベルは難易度×30（5で150）"},
     "baby_imprint_amount": {"label": "刷り込み量", "ini_key": "BabyImprintAmountMultiplier", "file": "Game.ini", "section": "/script/shootergame.shootergamemode", "min": 0.1, "max": 100, "default": 1.0, "hint": "1回の世話で増える刷り込み率の倍率。100%を超える分は切り捨てられます"},
+    # Tame limits are whole numbers. ASA caps a tribe at 250 unless
+    # MaxPersonalTamedDinos is set; reports differ on which INI it reads.
+    "max_tamed_dinos": {"label": "サーバー全体のテイム上限", "ini_key": "MaxTamedDinos", "file": "GameUserSettings.ini", "section": "ServerSettings", "min": 1, "max": 1000000, "default": 5000.0, "integer": True, "hint": "サーバー全体でテイムできる数"},
+    "soft_tame_limit": {"label": "テイムのソフト上限", "ini_key": "MaxTamedDinos_SoftTameLimit", "file": "GameUserSettings.ini", "section": "ServerSettings", "min": 1, "max": 1000000, "default": 5000.0, "integer": True, "hint": "超えた分は猶予のあと削除対象になります（有効な場合）"},
+    "tribe_tame_limit": {"label": "トライブのテイム上限", "ini_key": "MaxPersonalTamedDinos", "file": "GameUserSettings.ini", "section": "ServerSettings", "game_key": "MaxPersonalTamedDinos", "min": 1, "max": 1000000, "default": 250.0, "integer": True, "hint": "1トライブがテイムできる数"},
 }
 # Fixed ASE on/off keys, written as True/False.
 TOGGLES = {
@@ -295,6 +300,8 @@ def validate_editable_settings(settings):
         value = settings[key]
         if type(value) not in (int, float) or not rule["min"] <= value <= rule["max"] or not math.isfinite(value):
             raise ConfigError("A game multiplier is outside its supported range.")
+        if rule.get("integer") and value != int(value):
+            raise ConfigError("A tame limit must be a whole number.")
         base[key] = float(value)
     for key in TOGGLES:
         if type(settings[key]) is not bool:
@@ -380,6 +387,8 @@ def _settings_plan(root, changes):
             rule = RULES[key]
             destination = game_managed if rule["file"] == "Game.ini" else managed
             destination.setdefault(rule["section"], {})[rule["ini_key"]] = format(after[key], ".15g")
+            if "game_key" in rule:
+                game_managed.setdefault("/script/shootergame.shootergamemode", {})[rule["game_key"]] = format(after[key], ".15g")
         elif key in TOGGLES:
             rule = TOGGLES[key]
             destination = game_managed if rule["file"] == "Game.ini" else managed
