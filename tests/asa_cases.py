@@ -438,6 +438,7 @@ class AsaGameUpdateTests(unittest.TestCase):
         artifact = json.loads((stage / 'asset-manifest.json').read_text())
         self.assertEqual(artifact['versions'], plan['versions'])
         self.assertIn('ShooterGame/Binaries/Win64/ArkAscendedServer.exe', artifact['files'])
+        self.assertTrue((server / 'ShooterGame/Saved').is_dir())
         self.assertTrue(any('app_update 2430930 validate' in commands for commands in self.calls))
         with unittest.mock.patch.object(self.asa, 'steam', self.fake_steam('1')):
             with self.assertRaises(ValueError):

@@ -409,6 +409,8 @@ def asa_download(stage, steam_root, plan, source):
     if server.exists() and any(server.iterdir()):
         raise ValueError('The ASA candidate folder must start empty.')
     downloaded, versions = asa_assets.download(stage, steam_root)
+    # The Saved volume is mounted here; a read-only fresh download needs the mount point.
+    (server / 'ShooterGame/Saved').mkdir(mode=0o700, parents=True, exist_ok=True)
     if downloaded != server or (plan['game'] and versions['build_id'] != plan['versions']['build_id']):
         raise ValueError('Downloaded game version differs from the update plan or is incomplete.')
     n.save(stage / 'asset-manifest.json', {'schema': 1, 'versions': plan['versions'],
