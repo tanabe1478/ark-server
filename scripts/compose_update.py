@@ -310,6 +310,15 @@ class Updater:
         identity=self.engine.call(*command).strip()
         self.engine.call('start',identity)
 
+    def retain(self):
+        """Old preservations are pruned between updates; a failure never stops the updater."""
+        from .compose_retention import prune
+        try:
+            current=n.private_json(self.root/ACTIVE) if (self.root/ACTIVE).exists() else None
+            prune(self.root,SOURCE_STAGE,current)
+        except Exception:
+            print('Backup pruning skipped; preservations are kept.',file=sys.stderr,flush=True)
+
     def perform(self, force=False, source=None):
         previous = n.private_json(self.root / ACTIVE) if (self.root / ACTIVE).exists() else None
         if previous and previous.get('phase') not in TERMINAL:
@@ -542,9 +551,11 @@ class Updater:
                         result={'phase':'blocked','reason':'preserved_state_does_not_allow_recovery'}
                 else:result=self.perform(force=request['action']=='validate-current',source=request.get('source'))
                 n.save(history,request|{'phase':'completed','result':result})
+                self.retain()
                 next_check=time.monotonic()+settings(self.root)['update_interval_seconds']
             elif time.monotonic()>=next_check:
                 self.perform()
+                self.retain()
                 next_check=time.monotonic()+settings(self.root)['update_interval_seconds']
             time.sleep(1)
         if self.external_shutdown:self.quiesce_replacement()
