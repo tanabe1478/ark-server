@@ -396,14 +396,18 @@ def download(stage, steam_root, plan, source=None):
 
 
 def asa_download(stage, steam_root, plan, source):
-    """Update a copy of the installed ASA files; production is never written."""
+    """Download ASA into an empty folder; production is never written.
+
+    SteamCMD refuses to update a copied ASA install (app state 0x6 after
+    "Timed out waiting for update to start"), so the installed files are
+    not reused; a fresh download is what the initial setup does too.
+    """
     from . import asa_assets
     if plan['mods'] or not isinstance(plan['versions'], dict) or plan['versions'].get('mods') != {}:
         raise ValueError('ASA MODs are downloaded by the server, not the installer.')
     server = stage / 'server'
-    server.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if source is not None:
-        copy_assets(source, server)
+    if server.exists() and any(server.iterdir()):
+        raise ValueError('The ASA candidate folder must start empty.')
     downloaded, versions = asa_assets.download(stage, steam_root)
     if downloaded != server or (plan['game'] and versions['build_id'] != plan['versions']['build_id']):
         raise ValueError('Downloaded game version differs from the update plan or is incomplete.')

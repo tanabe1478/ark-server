@@ -424,7 +424,7 @@ class AsaGameUpdateTests(unittest.TestCase):
             self.assertEqual(self.assets.check(self.root, ['929785']), {'build_id': '27306884', 'mods': {}})
         self.assertIn('app_info_print 2430930', self.calls[0])
 
-    def test_download_updates_a_copy_and_checks_the_build(self):
+    def test_download_is_fresh_and_checks_the_build(self):
         source = self.root / 'source'
         (source / 'ShooterGame/Content').mkdir(parents=True)
         (source / 'ShooterGame/Content/kept.pak').write_bytes(b'old content')
@@ -432,11 +432,12 @@ class AsaGameUpdateTests(unittest.TestCase):
         plan = {'schema': 1, 'game': True, 'mods': [], 'versions': {'build_id': '27306884', 'mods': {}}}
         with unittest.mock.patch.object(self.asa, 'steam', self.fake_steam('27306884')):
             server = self.assets.download(stage, self.root / 'steam', plan, source=source)
-        self.assertEqual((server / 'ShooterGame/Content/kept.pak').read_bytes(), b'old content')
+        # A fresh download: the installed files are neither copied nor touched.
+        self.assertFalse((server / 'ShooterGame/Content/kept.pak').exists())
         self.assertEqual((source / 'ShooterGame/Content/kept.pak').read_bytes(), b'old content')
         artifact = json.loads((stage / 'asset-manifest.json').read_text())
         self.assertEqual(artifact['versions'], plan['versions'])
-        self.assertIn('ShooterGame/Content/kept.pak', artifact['files'])
+        self.assertIn('ShooterGame/Binaries/Win64/ArkAscendedServer.exe', artifact['files'])
         self.assertTrue(any('app_update 2430930 validate' in commands for commands in self.calls))
         with unittest.mock.patch.object(self.asa, 'steam', self.fake_steam('1')):
             with self.assertRaises(ValueError):
