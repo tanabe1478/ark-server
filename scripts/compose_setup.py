@@ -78,7 +78,8 @@ def validate(value, *, preserved_authentication=None):
     if (not isinstance(updates, dict) or set(updates) != {'game', 'mods', 'images', 'interval_seconds', 'minimum_free_memory_bytes'}
             or any(type(updates[k]) is not bool for k in ('game', 'mods', 'images'))
             or type(updates['interval_seconds']) is not int or not 300 <= updates['interval_seconds'] <= 86400
-            or type(updates['minimum_free_memory_bytes']) is not int or updates['minimum_free_memory_bytes'] < 1024**3):
+            or type(updates['minimum_free_memory_bytes']) is not int or updates['minimum_free_memory_bytes'] < 1024**3
+            or game.ASA and updates['mods']):
         raise ValueError('Invalid automatic update configuration.')
     return value
 

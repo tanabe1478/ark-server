@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-from . import ark_config as c, ark_shutdown as n
+from . import ark_config as c, ark_game as game, ark_shutdown as n
 
 STEAM_URL = 'https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz'
 MAX_DOWNLOAD = 32 * 1024**2
@@ -142,6 +142,10 @@ def workshop_details(ids):
 
 
 def check(root, ids):
+    if game.ASA:
+        # ASA MODs come from CurseForge at every server start, not the Workshop.
+        from .asa_assets import latest_build
+        return {'build_id': latest_build(root, root / 'check.log'), 'mods': {}}
     text = steam(root, ['login anonymous', 'app_info_update 1', 'app_info_print 376030'], root / 'check.log')
     info = vdf(text, '376030')
     build = info['depots']['branches']['public']['buildid']
@@ -354,6 +358,8 @@ def prepare_sdk(server, steam_root):
 def download(stage, steam_root, plan, source=None):
     if set(plan) != {'schema', 'game', 'mods', 'versions'} or type(plan['schema']) is not int or plan['schema'] != 1 or type(plan['game']) is not bool:
         raise ValueError('Invalid installer plan.')
+    if game.ASA:
+        return asa_download(stage, steam_root, plan, source)
     ids = plan['mods']
     if not isinstance(ids, list) or len(ids) > 32 or any(not isinstance(x, str) or not re.fullmatch(c.MOD_ID, x) for x in ids):
         raise ValueError('Invalid Workshop list.')
@@ -384,6 +390,23 @@ def download(stage, steam_root, plan, source=None):
                 raise ValueError('SteamCMD did not confirm a stable Workshop download.')
             install_mod(cache, server / 'ShooterGame/Content/Mods', identity, plan['versions']['mods'][identity]['title'])
     prepare_sdk(server,steam_root)
+    n.save(stage / 'asset-manifest.json', {'schema': 1, 'versions': plan['versions'],
+                                         'files': tree_manifest(server), 'in_game_content_verified': False})
+    return server
+
+
+def asa_download(stage, steam_root, plan, source):
+    """Update a copy of the installed ASA files; production is never written."""
+    from . import asa_assets
+    if plan['mods'] or not isinstance(plan['versions'], dict) or plan['versions'].get('mods') != {}:
+        raise ValueError('ASA MODs are downloaded by the server, not the installer.')
+    server = stage / 'server'
+    server.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if source is not None:
+        copy_assets(source, server)
+    downloaded, versions = asa_assets.download(stage, steam_root)
+    if downloaded != server or (plan['game'] and versions['build_id'] != plan['versions']['build_id']):
+        raise ValueError('Downloaded game version differs from the update plan or is incomplete.')
     n.save(stage / 'asset-manifest.json', {'schema': 1, 'versions': plan['versions'],
                                          'files': tree_manifest(server), 'in_game_content_verified': False})
     return server

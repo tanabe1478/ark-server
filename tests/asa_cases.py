@@ -7,6 +7,7 @@ import struct
 import tempfile
 import threading
 import unittest
+import unittest.mock
 
 from scripts import ark_config as config, ark_game as game, asa_rcon as rcon
 from scripts.query import QueryError
@@ -390,3 +391,55 @@ class AsaModFlagTests(unittest.TestCase):
         self.assertEqual(config.RULES['difficulty']['ini_key'], 'OverrideOfficialDifficulty')
         for key, ini in (('allow_speed_leveling', 'AllowSpeedLeveling'), ('allow_flyer_speed_leveling', 'AllowFlyerSpeedLeveling')):
             self.assertEqual((config.TOGGLES[key]['ini_key'], config.TOGGLES[key]['section']), (ini, 'ServerSettings'))
+
+
+class AsaGameUpdateTests(unittest.TestCase):
+    """The updater checks and downloads ASA (app 2430930), never ASE's 376030."""
+    def setUp(self):
+        from scripts import compose_assets, asa_assets
+        self.assets, self.asa = compose_assets, asa_assets
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.calls = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def fake_steam(self, build):
+        def steam(root, commands, log):
+            self.calls.append(commands)
+            if any(command.startswith('app_update') for command in commands):
+                server = Path(commands[0].split(' ', 1)[1])
+                manifest = server / self.asa.MANIFEST
+                manifest.parent.mkdir(parents=True, exist_ok=True)
+                manifest.write_text('"AppState"\n{\n\t"buildid"\t\t"%s"\n}\n' % build)
+                binary = server / game.BINARY.relative_to('server')
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.write_bytes(b'new')
+            return '"2430930"\n{\n"depots"\n{\n"branches"\n{\n"public"\n{\n"buildid"\t\t"%s"\n}\n}\n}\n}\n' % build
+        return steam
+
+    def test_check_reads_the_asa_build_and_no_workshop(self):
+        with unittest.mock.patch.object(self.asa, 'steam', self.fake_steam('27306884')):
+            self.assertEqual(self.assets.check(self.root, ['929785']), {'build_id': '27306884', 'mods': {}})
+        self.assertIn('app_info_print 2430930', self.calls[0])
+
+    def test_download_updates_a_copy_and_checks_the_build(self):
+        source = self.root / 'source'
+        (source / 'ShooterGame/Content').mkdir(parents=True)
+        (source / 'ShooterGame/Content/kept.pak').write_bytes(b'old content')
+        stage = self.root / 'stage'
+        plan = {'schema': 1, 'game': True, 'mods': [], 'versions': {'build_id': '27306884', 'mods': {}}}
+        with unittest.mock.patch.object(self.asa, 'steam', self.fake_steam('27306884')):
+            server = self.assets.download(stage, self.root / 'steam', plan, source=source)
+        self.assertEqual((server / 'ShooterGame/Content/kept.pak').read_bytes(), b'old content')
+        self.assertEqual((source / 'ShooterGame/Content/kept.pak').read_bytes(), b'old content')
+        artifact = json.loads((stage / 'asset-manifest.json').read_text())
+        self.assertEqual(artifact['versions'], plan['versions'])
+        self.assertIn('ShooterGame/Content/kept.pak', artifact['files'])
+        self.assertTrue(any('app_update 2430930 validate' in commands for commands in self.calls))
+        with unittest.mock.patch.object(self.asa, 'steam', self.fake_steam('1')):
+            with self.assertRaises(ValueError):
+                self.assets.download(self.root / 'stage2', self.root / 'steam', plan, source=source)
+        with self.assertRaises(ValueError):
+            self.assets.download(self.root / 'stage3', self.root / 'steam', plan | {'mods': ['929785']}, source=source)
