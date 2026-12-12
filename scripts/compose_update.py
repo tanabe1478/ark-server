@@ -355,6 +355,10 @@ class Updater:
             rejected=self.root/'logs/updates/rejected'/(fingerprint+'.json')
             if rejected.exists() and not force and source is None:
                 self.save('candidate_blocked',candidate=fingerprint);return self.record
+            # Before any download: a running game leaves too little memory to
+            # qualify, and a deferred candidate would be downloaded again hourly.
+            if memory_available()<config['minimum_free_memory_bytes']:
+                self.save('deferred',reason='insufficient_validation_memory');return self.record
             # Source-only (including validate-current) never changes programs.
             # Qualifiers receive the installed game READ ONLY, not a 24GB copy.
             asset_mode='staged' if game or changed_mods else 'installed'
@@ -382,8 +386,6 @@ class Updater:
                 n.save(rejected,{'job':job,'phase':'unsupported_native_layout'})
                 self.save('candidate_rejected',reason='unsupported_native_layout',production_touched=False)
                 return self.record
-            if memory_available()<config['minimum_free_memory_bytes']:
-                self.save('deferred',reason='insufficient_validation_memory');return self.record
             saved_bytes=sum(value['bytes'] for value in n.inventory(self.root/n.SAVED).values())
             required_space=(asset_bytes(self.root/'server') if asset_mode=='staged' else 0)+12*saved_bytes+4*1024**3
             if shutil.disk_usage(self.folder).free<required_space:

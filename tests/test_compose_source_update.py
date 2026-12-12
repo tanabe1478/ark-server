@@ -131,6 +131,23 @@ class ReadOnlySourceUpdateTests(unittest.TestCase):
         self.assertEqual(n.private_json(updater.folder/'candidate/asset-manifest.json')['versions'],self.versions)
         self.assertIn(('game','','/opt/ark/server',True),engine.run_job.call_args.args[5])
 
+    def test_low_memory_defers_before_downloading_a_new_game_build(self):
+        # Deferred candidates used to be downloaded again every hour (15 GB each).
+        engine=Mock();engine.project='example';engine.current.return_value={'Image':'image'}
+        (self.root/u.PENDING).unlink()
+        updater=u.Updater(self.root,engine);updater.metadata=Mock(return_value={'release':{'digest':'d'*64}})
+        operations=[]
+        def installer(image,operation,plan):
+            operations.append(operation)
+            n.save(updater.folder/'check/versions.json',{'build_id':'new-build','mods':{}})
+        updater.installer=Mock(side_effect=installer)
+        config={'minimum_free_memory_bytes':12*1024**3,'update_game':True,'update_mods':False,'update_images':False}
+        with patch.object(u,'SOURCE_STAGE',self.root/'stage'),patch.object(u,'settings',return_value=config),patch.object(u.c,'load_editable_settings',return_value={'active_mods':[]}),patch.object(u,'memory_available',return_value=4*1024**3):
+            record=updater.perform()
+        self.assertEqual((record['phase'],record['reason']),('deferred','insufficient_validation_memory'))
+        self.assertEqual(operations,['check'])
+        self.assertFalse((updater.folder/'candidate').exists())
+
 
 class AseCaptureTests(unittest.TestCase):
     def test_ase_still_rejects_any_change_during_capture(self):
